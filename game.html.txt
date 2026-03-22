@@ -1,0 +1,456 @@
+import React, { useState, useEffect, useCallback, useRef } from 'react';
+import { ShoppingCart, Zap, PlusSquare, Play, Package, Sword, Home, CheckCircle, Skull } from 'lucide-react';
+
+const App = () => {
+  // --- 네비게이션 및 기본 상태 ---
+  const [view, setView] = useState('main'); 
+  const [score, setScore] = useState(0);
+  const [activeCount, setActiveCount] = useState(0);
+  const [isMouthOpen, setIsMouthOpen] = useState(false);
+  const [message, setMessage] = useState("");
+  
+  // --- 던전 상태 ---
+  const [ppongPos, setPpongPos] = useState({ x: 50, y: 75 }); 
+  const [isAttacking, setIsAttacking] = useState(false);
+  const [goblins, setGoblins] = useState([]);
+  const [boss, setBoss] = useState(null); // { id, x, y, hp, maxHp }
+
+  // --- 업그레이드 설정 ---
+  const [config, setConfig] = useState({
+    speed: 0.6,
+    multiplier: 1,
+    autoRate: 0,
+    capacity: 3,
+    levels: { speed: 1, multi: 1, auto: 0, basket: 1 },
+    costs: { speed: 10, multi: 50, auto: 100, basket: 30 }
+  });
+
+  const stateRef = useRef({ 
+    score: 0, 
+    activeCount: 0, 
+    capacity: 3, 
+    speed: 0.6, 
+    multiplier: 1 
+  });
+
+  useEffect(() => {
+    stateRef.current = { 
+      score, 
+      activeCount, 
+      capacity: config.capacity, 
+      speed: config.speed, 
+      multiplier: config.multiplier 
+    };
+  }, [score, activeCount, config]);
+
+  // 입 벌리기 애니메이션 (마을용)
+  useEffect(() => {
+    setIsMouthOpen(activeCount > 0);
+  }, [activeCount]);
+
+  // 자동 수급 루프
+  useEffect(() => {
+    if (config.autoRate > 0) {
+      const interval = setInterval(() => {
+        if (view === 'main') {
+          for (let i = 0; i < config.autoRate; i++) {
+            setTimeout(() => {
+              const startX = Math.random() > 0.5 ? -100 : window.innerWidth + 100;
+              spawnShrimp(startX, Math.random() * window.innerHeight, true);
+            }, i * 250);
+          }
+        } else {
+          setScore(s => s + config.autoRate);
+        }
+      }, 2000);
+      return () => clearInterval(interval);
+    }
+  }, [config.autoRate, view]);
+
+  // 던전 도깨비 및 보스 소환
+  useEffect(() => {
+    if (view === 'dungeon') {
+      const interval = setInterval(() => {
+        // 일반 도깨비 소환
+        if (goblins.length < 4 && !boss) {
+          const newGoblin = {
+            id: Math.random().toString(36).substr(2, 9),
+            x: 10 + Math.random() * 80,
+            y: 20 + Math.random() * 40,
+            size: 50 + Math.random() * 30
+          };
+          setGoblins(prev => [...prev, newGoblin]);
+        }
+        
+        // 보스 소환 조건: 도깨비가 없고 보스도 없을 때 10% 확률로 소환
+        if (!boss && Math.random() < 0.1) {
+           setBoss({
+             id: 'boss-dokkaebi',
+             x: 50,
+             y: 35,
+             hp: 100,
+             maxHp: 100
+           });
+           showToast("거대 도깨비 보스가 나타났다!! 👹");
+        }
+      }, 1500);
+      return () => clearInterval(interval);
+    } else {
+      setGoblins([]);
+      setBoss(null);
+    }
+  }, [view, goblins.length, boss]);
+
+  const showToast = (msg) => {
+    setMessage(msg);
+    setTimeout(() => setMessage(""), 2000);
+  };
+
+  const spawnShrimp = useCallback((x, y, isAuto = false) => {
+    if (!isAuto && stateRef.current.activeCount >= stateRef.current.capacity) return;
+
+    const shrimpId = `shrimp-${Math.random().toString(36).substr(2, 9)}`;
+    const shrimpEl = document.createElement('div');
+    shrimpEl.id = shrimpId;
+    shrimpEl.className = "fixed pointer-events-none z-50 transition-all ease-out";
+    shrimpEl.style.transitionDuration = `${stateRef.current.speed}s`;
+    shrimpEl.style.left = `${x - 25}px`;
+    shrimpEl.style.top = `${y - 25}px`;
+    
+    shrimpEl.innerHTML = `
+      <svg width="50" height="50" viewBox="0 0 50 50">
+        <path d="M10,30 Q25,10 40,30" fill="none" stroke="#4ade80" stroke-width="7" stroke-linecap="round" />
+        <circle cx="40" cy="30" r="5" fill="#059669" />
+        <circle cx="25" cy="20" r="2" fill="white" opacity="0.8">
+          <animate attributeName="opacity" values="0.8;0.2;0.8" dur="0.5s" repeatCount="indefinite" />
+        </circle>
+      </svg>
+    `;
+    
+    document.body.appendChild(shrimpEl);
+    setActiveCount(prev => prev + 1);
+
+    const char = document.getElementById('ppong-char');
+    if (char) {
+      const rect = char.getBoundingClientRect();
+      const targetX = rect.left + rect.width / 2;
+      const targetY = rect.top + rect.height / 2 + 30;
+
+      setTimeout(() => {
+        shrimpEl.style.left = `${targetX - 25}px`;
+        shrimpEl.style.top = `${targetY - 25}px`;
+        shrimpEl.style.transform = "scale(0.1) rotate(720deg)";
+        shrimpEl.style.opacity = "0";
+      }, 20);
+    }
+
+    setTimeout(() => {
+      if (document.body.contains(shrimpEl)) {
+        shrimpEl.remove();
+        setScore(s => s + stateRef.current.multiplier);
+        setActiveCount(c => Math.max(0, c - 1));
+        
+        if (!isAuto) {
+          const yum = document.createElement('div');
+          yum.innerText = "냠냠! 💚";
+          yum.className = "fixed font-black text-emerald-500 text-2xl pointer-events-none animate-bounce z-50";
+          yum.style.left = `${x}px`;
+          yum.style.top = `${y - 40}px`;
+          document.body.appendChild(yum);
+          setTimeout(() => yum.remove(), 600);
+        }
+      }
+    }, stateRef.current.speed * 1000);
+  }, []);
+
+  const handleInteraction = (e) => {
+    if (e.target.closest('.ui-layer')) return;
+    
+    if (view === 'main') {
+      spawnShrimp(e.clientX, e.clientY);
+    } else {
+      const dungeonRect = e.currentTarget.getBoundingClientRect();
+      const xPercent = ((e.clientX - dungeonRect.left) / dungeonRect.width) * 100;
+      const yPercent = ((e.clientY - dungeonRect.top) / dungeonRect.height) * 100;
+      
+      setPpongPos({ x: xPercent, y: yPercent });
+      setIsAttacking(true);
+      setTimeout(() => setIsAttacking(false), 200);
+
+      // 보스 타격 판정
+      if (boss) {
+        const distToBoss = Math.sqrt(Math.pow(boss.x - xPercent, 2) + Math.pow(boss.y - yPercent, 2));
+        if (distToBoss < 20) {
+          hitBoss(e.clientX, e.clientY);
+          return;
+        }
+      }
+
+      // 일반 도깨비 타격 판정
+      setGoblins(prev => {
+        let killed = false;
+        const newGoblins = prev.filter(g => {
+          const dist = Math.sqrt(Math.pow(g.x - xPercent, 2) + Math.pow(g.y - yPercent, 2));
+          if (dist < 15) {
+            killed = true;
+            triggerEffect(e.clientX, e.clientY, "+10 🍤", "⚔️");
+            return false;
+          }
+          return true;
+        });
+        if (killed) setScore(s => s + 10);
+        return newGoblins;
+      });
+    }
+  };
+
+  const hitBoss = (x, y) => {
+    setBoss(prev => {
+      if (!prev) return null;
+      const newHp = Math.max(0, prev.hp - 5);
+      triggerEffect(x, y, "-5 HP", "💥");
+      
+      if (newHp <= 0) {
+        showToast("보스 처치!! 보상 200 🍤 획득!");
+        setScore(s => s + 200);
+        return null;
+      }
+      return { ...prev, hp: newHp };
+    });
+  };
+
+  const triggerEffect = (x, y, text, icon) => {
+    const slash = document.createElement('div');
+    slash.className = "fixed pointer-events-none z-50 text-4xl animate-ping";
+    slash.innerHTML = icon;
+    slash.style.left = `${x - 20}px`;
+    slash.style.top = `${y - 20}px`;
+    document.body.appendChild(slash);
+    
+    const reward = document.createElement('div');
+    reward.className = "fixed font-black text-orange-400 text-3xl pointer-events-none animate-bounce z-50";
+    reward.innerText = text;
+    reward.style.left = `${x}px`;
+    reward.style.top = `${y - 60}px`;
+    document.body.appendChild(reward);
+    
+    setTimeout(() => { slash.remove(); reward.remove(); }, 800);
+  };
+
+  const buyUpgrade = (type) => {
+    const cost = config.costs[type];
+    if (score >= cost) {
+      setScore(s => s - cost);
+      setConfig(prev => {
+        const newLevels = { ...prev.levels, [type]: prev.levels[type] + 1 };
+        const newCosts = { ...prev.costs, [type]: Math.floor(cost * (type === 'basket' ? 1.8 : 2.5)) };
+        let newConfig = { ...prev, levels: newLevels, costs: newCosts };
+        if (type === 'speed') newConfig.speed = Math.max(0.1, prev.speed * 0.8);
+        if (type === 'multi') newConfig.multiplier += 1;
+        if (type === 'auto') newConfig.autoRate += 1;
+        if (type === 'basket') newConfig.capacity += 2;
+        return newConfig;
+      });
+      showToast("업그레이드 완료! ⚡");
+    }
+  };
+
+  // --- 뽕뽕이 공통 얼굴 컴포넌트 ---
+  const PpongFace = ({ isMouthOpen, size = 100 }) => (
+    <svg viewBox="0 0 200 200" style={{ width: size, height: size }} className="drop-shadow-lg">
+      <ellipse cx="100" cy="130" rx="85" ry="70" fill="#a17a52" />
+      <circle cx="100" cy="80" r="70" fill="#a17a52" />
+      <circle cx="70" cy="70" r="8" fill="#1a1a1a" />
+      <circle cx="130" cy="70" r="8" fill="#1a1a1a" />
+      <g>
+        <ellipse cx="82" cy="105" rx="25" ry="20" fill="white" />
+        <ellipse cx="118" cy="105" rx="25" ry="20" fill="white" />
+        <circle cx="100" cy="118" r={isMouthOpen ? 24 : 0} fill="#4a3728" className="transition-all duration-200" />
+        <circle cx="100" cy="98" r="12" fill="#3e2723" />
+      </g>
+      <path d="M 55 105 L 15 95 M 55 120 L 15 135 M 145 105 L 185 95 M 145 120 L 185 135" stroke="#1a1a1a" strokeWidth="3.5" strokeLinecap="round" />
+    </svg>
+  );
+
+  return (
+    <div 
+      className={`min-h-screen flex flex-col items-center justify-center p-4 overflow-hidden select-none transition-colors duration-700 ${view === 'main' ? 'bg-emerald-50' : 'bg-slate-900'}`}
+      onMouseDown={handleInteraction}
+    >
+      {/* 알림 메시지 */}
+      {message && (
+        <div className="fixed top-10 left-1/2 transform -translate-x-1/2 bg-black/80 text-white px-6 py-3 rounded-full font-bold z-[100] animate-bounce shadow-2xl flex items-center gap-2">
+          <CheckCircle size={20} className="text-emerald-400" /> {message}
+        </div>
+      )}
+
+      <div className="flex flex-col lg:flex-row gap-8 items-start max-w-6xl w-full">
+        
+        {/* --- 메인 게임 구역 --- */}
+        <div className="flex-1 flex flex-col items-center w-full relative">
+          
+          <div className="ui-layer bg-white/95 backdrop-blur-md p-6 rounded-3xl shadow-xl border-2 border-emerald-100 text-center w-full max-w-md mb-8 z-30">
+            <div className="flex justify-between items-center mb-5">
+               <button 
+                onClick={() => setView('main')}
+                className={`flex items-center gap-2 px-5 py-2.5 rounded-xl font-black transition-all ${view === 'main' ? 'bg-emerald-500 text-white shadow-lg scale-105' : 'bg-gray-100 text-gray-400'}`}
+               >
+                 <Home size={20} /> 마을
+               </button>
+               <button 
+                onClick={() => setView('dungeon')}
+                className={`flex items-center gap-2 px-5 py-2.5 rounded-xl font-black transition-all ${view === 'dungeon' ? 'bg-indigo-600 text-white shadow-lg scale-105' : 'bg-gray-100 text-gray-400'}`}
+               >
+                 <Sword size={20} /> 던전
+               </button>
+            </div>
+            
+            <div className="bg-emerald-50 py-4 rounded-2xl border-2 border-emerald-200 shadow-inner flex flex-col">
+               <span className="text-[10px] text-emerald-500 font-black uppercase tracking-widest mb-1">My Shrimp Bank</span>
+               <div className="text-4xl font-black text-emerald-600">🍤 {score}</div>
+            </div>
+          </div>
+
+          {/* 마을 뷰: 뽕뽕이 먹방 */}
+          {view === 'main' ? (
+            <div id="ppong-char" className={`relative transition-transform duration-150 ${isMouthOpen ? 'scale-110' : 'scale-100'}`}>
+              <PpongFace isMouthOpen={isMouthOpen} size={350} />
+              <div className="absolute top-[-50px] left-1/2 transform -translate-x-1/2 bg-white px-5 py-2 rounded-2xl shadow-lg text-emerald-800 font-black text-sm whitespace-nowrap border-2 border-emerald-100 animate-pulse">
+                “뽕뽕이를 클릭해서 맛있는 방사능새우를 먹여주세요!”
+              </div>
+            </div>
+          ) : (
+            /* 던전 뷰: 전서르의 검 용사 뽕뽕이 & 보스 */
+            <div className="relative w-full h-[450px] md:h-[550px] bg-slate-800 rounded-[3rem] border-8 border-indigo-500/20 overflow-hidden shadow-2xl cursor-crosshair">
+              {/* 보스 HP 바 */}
+              {boss && (
+                <div className="absolute top-10 left-1/2 -translate-x-1/2 w-2/3 z-20">
+                  <div className="flex justify-between mb-1">
+                    <span className="text-white text-[10px] font-black uppercase flex items-center gap-1">
+                      <Skull size={12} className="text-red-500"/> Boss: Giant Dokkaebi
+                    </span>
+                    <span className="text-white text-[10px] font-black">{boss.hp}%</span>
+                  </div>
+                  <div className="w-full h-3 bg-gray-900 rounded-full border border-white/20 overflow-hidden">
+                    <div 
+                      className="h-full bg-gradient-to-r from-red-600 to-orange-500 transition-all duration-300"
+                      style={{ width: `${boss.hp}%` }}
+                    />
+                  </div>
+                </div>
+              )}
+
+              {/* 보스 본체 */}
+              {boss && (
+                <div 
+                  className="absolute transform -translate-x-1/2 -translate-y-1/2 transition-all duration-1000 animate-bounce"
+                  style={{ left: `${boss.x}%`, top: `${boss.y}%`, width: '180px', height: '180px' }}
+                >
+                  <svg viewBox="0 0 100 100" className="w-full h-full drop-shadow-[0_20px_20px_rgba(255,0,0,0.3)]">
+                    <circle cx="50" cy="50" r="45" fill="#166534" stroke="#064e3b" strokeWidth="2" />
+                    <circle cx="35" cy="40" r="8" fill="red" />
+                    <circle cx="65" cy="40" r="8" fill="red" />
+                    <path d="M 30 70 Q 50 85 70 70" fill="none" stroke="white" strokeWidth="5" strokeLinecap="round" />
+                    {/* 보스 뿔 2개 */}
+                    <path d="M 35 15 L 25 35 L 45 35 Z" fill="#fbbf24" />
+                    <path d="M 65 15 L 55 35 L 75 35 Z" fill="#fbbf24" />
+                  </svg>
+                </div>
+              )}
+
+              {/* 일반 도깨비들 */}
+              {goblins.map(goblin => (
+                <div 
+                  key={goblin.id}
+                  className="absolute transition-all duration-500"
+                  style={{ left: `${goblin.x}%`, top: `${goblin.y}%`, width: `${goblin.size}px`, height: `${goblin.size}px` }}
+                >
+                  <svg viewBox="0 0 100 100">
+                    <circle cx="50" cy="50" r="40" fill="#4ade80" />
+                    <circle cx="35" cy="40" r="6" fill="black" />
+                    <circle cx="65" cy="40" r="6" fill="black" />
+                    <path d="M 35 65 Q 50 80 65 65" fill="none" stroke="black" strokeWidth="4" />
+                    <path d="M 50 5 L 35 25 L 65 25 Z" fill="#fbbf24" />
+                  </svg>
+                </div>
+              ))}
+
+              {/* 용사 뽕뽕이 (얼굴 수정됨) */}
+              <div 
+                className="absolute transition-all duration-300 ease-out z-10"
+                style={{ 
+                  left: `${ppongPos.x}%`, 
+                  top: `${ppongPos.y}%`, 
+                  transform: 'translate(-50%, -50%)'
+                }}
+              >
+                <div className="relative">
+                   {/* 뽕뽕이의 마을 얼굴과 동일한 SVG 사용 */}
+                   <PpongFace isMouthOpen={false} size={110} />
+                   
+                   {/* 전서르의 검 (위치 및 애니메이션 수정) */}
+                   <div style={{
+                     position: 'absolute',
+                     right: '-20px',
+                     top: '30px',
+                     transformOrigin: '0% 100%',
+                     transform: isAttacking ? 'rotate(100deg)' : 'rotate(0deg)',
+                     transition: 'transform 0.1s'
+                   }}>
+                      <svg width="80" height="80" viewBox="0 0 100 100">
+                        {/* 검신 */}
+                        <path d="M 20 80 L 80 20" stroke="silver" strokeWidth="8" strokeLinecap="round" />
+                        <path d="M 20 80 L 80 20" stroke="gold" strokeWidth="3" strokeLinecap="round" />
+                        {/* 가드 */}
+                        <rect x="15" y="70" width="20" height="5" transform="rotate(-45 25 72)" fill="gold" />
+                        {/* 텍스트 */}
+                        <text x="15" y="15" fill="gold" fontSize="12" fontWeight="bold" stroke="black" strokeWidth="0.5">전서르의 검</text>
+                      </svg>
+                   </div>
+                </div>
+              </div>
+              
+              <div className="absolute bottom-6 left-1/2 transform -translate-x-1/2 text-white/30 text-[10px] font-black tracking-widest uppercase text-center">
+                화면을 클릭하여 이동하고 사냥하세요!<br/>보스를 처치하면 대량의 새우를 얻습니다.
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* --- 사이드 상점 --- */}
+        <div className="ui-layer w-full lg:w-80 flex flex-col gap-6 z-30">
+          <div className="bg-white/95 backdrop-blur-md p-6 rounded-[2.5rem] shadow-xl border-2 border-emerald-200">
+            <h2 className="text-xl font-black text-emerald-900 mb-6 flex items-center gap-3">
+              <ShoppingCart size={22} className="text-emerald-500" /> GEAR SHOP
+            </h2>
+            <div className="grid grid-cols-1 gap-3">
+              {[
+                { id: 'speed', icon: <Zap size={18}/>, title: '튼튼한 집게', desc: '새우 속도 증가', color: 'amber' },
+                { id: 'multi', icon: <PlusSquare size={18}/>, title: '더블 포크', desc: '획득량 +1', color: 'emerald' },
+                { id: 'basket', icon: <Package size={18}/>, title: '새우 바구니', desc: '동시 식사 +2', color: 'blue' },
+                { id: 'auto', icon: <Play size={18}/>, title: '자동 급식기', desc: '초당 자동 공급', color: 'purple' },
+              ].map(item => (
+                <button 
+                  key={item.id}
+                  onClick={() => buyUpgrade(item.id)}
+                  disabled={score < config.costs[item.id]}
+                  className={`group bg-white border-2 border-gray-100 p-4 rounded-2xl flex items-center gap-4 transition-all hover:border-${item.color}-400 active:scale-95 disabled:opacity-30 disabled:grayscale`}
+                >
+                  <div className={`p-2 bg-${item.color}-50 rounded-xl text-${item.color}-600`}>{item.icon}</div>
+                  <div className="flex-1 text-left">
+                    <div className="font-black text-xs text-emerald-900">{item.title} Lv.{config.levels[item.id]}</div>
+                    <div className="text-[10px] text-gray-400 font-bold uppercase tracking-tighter">{item.desc}</div>
+                  </div>
+                  <div className="font-black text-xs text-emerald-600">🍤 {config.costs[item.id]}</div>
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+export default App;
+
